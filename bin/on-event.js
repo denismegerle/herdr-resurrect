@@ -50,4 +50,5 @@ async function main() {
   try { save(); } catch { /* refresh snapshot now that it's safe */ }
 }
 
-main();
+if (require.main === module) main().catch((e) => { console.error(e); process.exitCode = 1; });
+module.exports = { main };

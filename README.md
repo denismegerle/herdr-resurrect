@@ -42,7 +42,7 @@ plugin **rehydrates** those bare panes by re-running what was in them.
 ## Install
 
 Requires **Node.js** (used by the plugin scripts; no npm dependencies) and
-**herdr ≥ 0.7.0**.
+**herdr ≥ 0.9.1**.
 
 ```sh
 # from GitHub / the herdr plugin marketplace:
@@ -145,9 +145,13 @@ Then `herdr server reload-config`. (Prefix defaults to `ctrl+b`, tmux-style.)
 - **Event-driven (on by default):** the plugin snapshots whenever the session
   shape changes (workspace/pane created or closed, agent detected), debounced to at
   most one write per 20s. Nothing to enable.
-- **Timer (continuum-style):** open the bundled **`resurrect autosave`** pane once
-  and leave it running; it snapshots every `HERDR_RESURRECT_INTERVAL` seconds
-  (default 900) and once more on exit.
+- **Session watcher:** a startup hook starts one detached worker per server boot.
+  Every 10 seconds it checks pane identities and exact agent-session references,
+  saving only when they change. This catches Pi conversation switches that do not
+  emit a new `pane.agent_detected` event. It exits when the server disappears; it
+  does not save on termination. No dedicated pane is needed.
+- **Timer (optional):** the bundled **`resurrect autosave`** pane also snapshots
+  ordinary program state every `HERDR_RESURRECT_INTERVAL` seconds (default 900).
 
 ### After a crash / reboot
 
@@ -163,14 +167,12 @@ running it twice does nothing the second time.
 ### Auto-restore on startup (opt-in)
 
 Set `autoRestore: true` in `settings.json` (see Configuration) to skip step 2 — the
-plugin then rehydrates automatically the first time herdr fires an event after a
-server (re)start, so a crash + relaunch brings your commands and agents back on its
-own.
+plugin then rehydrates automatically from Herdr's startup hook after the API is
+ready. Event hooks remain a fallback, coordinated by the same per-boot lock.
 
-How it works: herdr has no "server ready" plugin event yet, so the plugin detects a
-fresh boot from herdr's socket file (rewritten on every start) and lets the **first**
-event handler claim that boot, rehydrate once, and stand the others down — reading the
-good pre-crash snapshot *before* autosave can overwrite it. On boot, restored
+How it works: the plugin detects a fresh boot from Herdr's socket file and lets
+one startup/event handler claim that boot, rehydrate once, and stand the others
+down — reading recovery state *before* autosave can overwrite it. On boot, restored
 shells may briefly have foreground startup processes; the plugin waits up to 15 s
 **total** for them to become idle before skipping a still-busy pane. A skipped
 pane is never overwritten. Snapshots under `snapshots/` remain available even if
@@ -227,7 +229,14 @@ everything. Agents are handled automatically and are **not** listed here.
 | `HERDR_RESURRECT_KEEP` | `20` | snapshots to retain before pruning |
 
 Snapshots live under `$HERDR_PLUGIN_STATE_DIR/snapshots/`, with the newest also at
-`.../last.json`. To recover from a skipped boot restore, pick the earlier snapshot
+`.../last.json`. Raw snapshots remain truthful. A separate `recovery.json` journal
+retains the last exact agent conversation for a surviving pane when shutdown
+reduces it to a shell. Default restore prefers that journal. A new agent session
+supersedes the old reference; closed panes, changed directories/tabs, or ordinary
+programs do not inherit it. **An intentionally exited agent in a still-open shell
+will also be resumed next boot**; close its pane to remove that recovery entry.
+This avoids relying on OS shutdown ordering, which previously erased all Pi refs.
+To recover from a skipped boot restore, pick the earlier snapshot
 with `node bin/restore.js --file <snapshot-path> --dry-run` before applying it;
 `last.json` may already reflect the bare panes. Never restore into a pane currently
 running an agent.
@@ -280,13 +289,12 @@ config/allowlist.default.txt   seed allowlist
 
 ## Upstream: a `server.ready` event for herdr
 
-Auto-restore currently piggybacks on the first `pane.created`/`workspace.created`
-after a restart, guarded by a socket-derived boot token. A first-class **`server.ready`**
-plugin event (fired once, after the server restores the session) would be a cleaner,
-race-free trigger. That's a new-API change, and herdr's `CONTRIBUTING.md` asks for a
-**GitHub Discussion first** (not a cold PR) for new features — so this is proposed
-there rather than pushed as a surprise PR. The implementation is small and localized
-(emit once at the top of `HeadlessServer::run`, add the kind to `PLUGIN_HOOK_EVENT_KINDS`).
+Herdr 0.9.1 already provides `[[startup]]` hooks after session/API initialization.
+This fork now uses that supported hook; a proposed `server.ready` event is no
+longer necessary. After changing the manifest, run `herdr plugin link <checkout>`
+to register it. Linking does not execute startup hooks on an already-running
+server; start `node bin/watch.js --start` with the plugin state/config/socket
+environment once for the current boot.
 
 ## License
 

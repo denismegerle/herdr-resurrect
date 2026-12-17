@@ -1,7 +1,7 @@
 id = "ntindle.herdr-resurrect"
 name = "herdr-resurrect"
 version = "0.2.0"
-min_herdr_version = "0.7.0"
+min_herdr_version = "0.9.1"
 description = "tmux-resurrect for herdr: snapshot the whole herd (workspaces, tabs, panes, cwd, running programs, agents) and bring it back after a crash or reboot."
 platforms = ["linux", "macos", "windows"]
 
@@ -92,6 +92,10 @@ id = "delete-space-ui"
 title = "Delete space"
 placement = "overlay"
 command = ["bash", "-c", "exec \"$HERDR_PLUGIN_ROOT/delete-space-ui.sh\""]
+
+# Herdr >= 0.9.1: reliable boot restore plus lightweight conversation-switch capture.
+[[startup]]
+command = ["node", "bin/watch.js", "--start"]
 
 # --- Event hooks: autosave (+ opt-in auto-restore on boot) -------------------
 # on-event.js debounces a snapshot on every shape change (<= 1 write / 20s), and,
